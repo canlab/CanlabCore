@@ -110,7 +110,7 @@ function obj = permutation_test(obj, X, Y, varargin)
         [~, ~, groups] = unique(groups(:), 'stable');
     end
 
-    if ~isempty(obj.random_state), rng(obj.random_state); end
+    if ~isempty(obj.random_state), rng(obj.random_state, 'twister'); end
 
     Y = Y(:);
     n = numel(Y);
@@ -191,17 +191,25 @@ function obj = permutation_test(obj, X, Y, varargin)
     end
     every = max(1, ceil(nperm / 20));
 
-    parfor i = 1:nperm
+    % Each permutation comes from its own substream (resample_stream), not the
+    % global stream: crossval -> fit() re-seeds the global stream with
+    % random_state, which otherwise made every permutation identical.
+    % parfor only if use_parallel.
+    [base_seed, n_workers] = resampling_setup(obj);
+
+    parfor (i = 1:nperm, n_workers)
         if verbose && mod(i, every) == 0, fprintf('.'); end
+        s = resample_stream(base_seed, i);
+        Y_perm = Y;   % initialise the parfor temporary (every scheme overwrites it)
 
         switch perm_scheme
             case 'free'
-                Y_perm = Y(randperm(n));
+                Y_perm = Y(randperm(s, n));
 
             case 'between_subjects'
                 % One Y per group; reassign across groups at random.
                 group_Y     = arrayfun(@(g) Y(find(groups == g, 1, 'first')), uniq);
-                new_group_Y = group_Y(randperm(numel(uniq)));
+                new_group_Y = group_Y(randperm(s, numel(uniq)));
                 Y_perm = Y;
                 for g = 1:numel(uniq)
                     Y_perm(groups == uniq(g)) = new_group_Y(g);
@@ -211,7 +219,7 @@ function obj = permutation_test(obj, X, Y, varargin)
                 Y_perm = Y;
                 for g = 1:numel(uniq)
                     ix = find(groups == uniq(g));
-                    Y_perm(ix) = Y(ix(randperm(numel(ix))));
+                    Y_perm(ix) = Y(ix(randperm(s, numel(ix))));
                 end
         end
 

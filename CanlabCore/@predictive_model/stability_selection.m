@@ -95,7 +95,7 @@ function obj = stability_selection(obj, X, Y, varargin)
     end
     k = min(k, p_feat);
 
-    if ~isempty(obj.random_state), rng(obj.random_state); end
+    if ~isempty(obj.random_state), rng(obj.random_state, 'twister'); end
 
     % 2. Ensure fitted for canonical weights / algorithm.
     if ~obj.is_fitted || isempty(obj.weights) || ~isfield(obj.weights, 'w') ...
@@ -107,17 +107,23 @@ function obj = stability_selection(obj, X, Y, varargin)
     selection_count = zeros(p_feat, 1);
     valid_boots     = 0;
 
+    % Each resample comes from its own substream (resample_stream), not the
+    % global stream: fit() re-seeds the global stream with random_state, which
+    % otherwise made every resample identical.
+    base_seed = resampling_setup(obj);
+
     if verbose, fprintf('stability_selection: %d boots, top-k=%d', nboot, k); end
     every = max(1, ceil(nboot / 20));
 
     for b = 1:nboot
         if verbose && mod(b, every) == 0, fprintf('.'); end
+        s = resample_stream(base_seed, b);
 
         if isempty(groups)
-            idx = randi(n, [n, 1]);
+            idx = randi(s, n, [n, 1]);
         else
             uniq    = unique(groups);
-            new_g   = uniq(randi(numel(uniq), [numel(uniq), 1]));
+            new_g   = uniq(randi(s, numel(uniq), [numel(uniq), 1]));
             idx_c   = cell(numel(new_g), 1);
             for g = 1:numel(new_g)
                 idx_c{g} = find(groups == new_g(g));

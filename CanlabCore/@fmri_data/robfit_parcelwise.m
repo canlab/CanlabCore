@@ -433,6 +433,7 @@ OUT = struct('analysis_name', analysis_name, 'regressors', reg_table, 'betas', b
 % --------------------------------------------
 
 FDRq = zeros(v, k);
+sig_q05 = false(v, k);
 pthr = zeros(1, k);
 % use_BH_fdr = true;
 
@@ -444,14 +445,14 @@ for i = 1:k
         if doverbose, fprintf('Using B-H FDR as specified by user\n', names{i}); end
 
         pthr_i = FDR(pvalues(:, i), .05);
-        if isempty(pthr_i), pthr_i(i) = -Inf; end
-        sig_q05(:, i) = pvalues(:, i) < pthr_i;
+        if isempty(pthr_i), pthr_i = -Inf; end
+        sig_q05(:, i) = pvalues(:, i) <= pthr_i;   % pthr is the largest significant p
 
     else
         % MAFDR
         if doverbose, fprintf('%s\nApplying MAFDR correction\n', names{i}); end
         [~, FDRq(:, i), pIO] = mafdr(pvalues(:, i));
-        sig_q05 = FDRq < 0.05;
+        sig_q05(:, i) = FDRq(:, i) < 0.05;   % this map only (don't overwrite earlier maps' results)
         % P-threshold for FDR q < 0.05 for each map
         pthr_i = max(pvalues(FDRq(:, i) < 0.05, i));
 
@@ -460,7 +461,7 @@ for i = 1:k
             fprintf('Warning:\n%s\nPrior prob of sig P-values is near 1. Using B-H FDR\n', names{i});
             pthr_i = FDR(pvalues(:, i), .05);
             if isempty(pthr_i), pthr_i = -Inf; end
-            sig_q05(:, i) = pvalues(:, i) < pthr_i;
+            sig_q05(:, i) = pvalues(:, i) <= pthr_i;   % pthr is the largest significant p
         end
 
     end  % Threshold method

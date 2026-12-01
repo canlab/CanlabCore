@@ -57,7 +57,7 @@ function obj = fit(obj, X, Y, varargin)
     parse(p, varargin{:});
     id_in = p.Results.id;
 
-    if ~isempty(obj.random_state), rng(obj.random_state); end
+    if ~isempty(obj.random_state), rng(obj.random_state, 'twister'); end
 
     % 1. Bad-data check (consistent with the xval_* wrappers).
     [oc, of] = predictive_model.detect_bad_data(X, Y);

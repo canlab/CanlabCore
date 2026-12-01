@@ -20,7 +20,7 @@ classdef cv_splitter
     %
     % Returns a 1 x nfolds struct array with logical .trIdx and .teIdx.
     %
-    % All splitters set rng(obj.random_state) if random_state is set, for
+    % All splitters set rng(obj.random_state, 'twister') if random_state is set, for
     % reproducibility. The "groups" argument is the subject id vector for
     % leave-one-subject-out designs — its name and semantics mirror
     % sklearn's `groups`.
@@ -70,7 +70,7 @@ classdef cv_splitter
             if nargin < 3, Y      = []; end
 
             if ~isempty(obj.random_state)
-                rng(obj.random_state);
+                rng(obj.random_state, 'twister');
             end
 
             % Normalize non-numeric groups (e.g. a cell array of subject-id

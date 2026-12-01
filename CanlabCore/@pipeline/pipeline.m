@@ -98,7 +98,7 @@ classdef pipeline
             if isempty(obj.estimator)
                 error('pipeline:NoEstimator', 'Set obj.estimator before fitting.');
             end
-            if ~isempty(obj.random_state), rng(obj.random_state); end
+            if ~isempty(obj.random_state), rng(obj.random_state, 'twister'); end
 
             Xc = X;
             for i = 1:numel(obj.steps)

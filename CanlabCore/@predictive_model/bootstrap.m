@@ -124,7 +124,7 @@ function obj = bootstrap(obj, X, Y, varargin)
     n = numel(Y);
     p_feat = size(X, 2);
 
-    if ~isempty(obj.random_state), rng(obj.random_state); end
+    if ~isempty(obj.random_state), rng(obj.random_state, 'twister'); end
 
     % 2. Ensure canonical fit.
     if ~obj.is_fitted || isempty(obj.weights) || ~isfield(obj.weights, 'w') ...
@@ -135,18 +135,24 @@ function obj = bootstrap(obj, X, Y, varargin)
     % 3. Bootstrap loop
     boot_w = nan(p_feat, nboot);
 
+    % Each resample comes from its own substream (resample_stream), not the
+    % global stream: fit() re-seeds the global stream with random_state, which
+    % otherwise made every resample identical. parfor only if use_parallel.
+    [base_seed, n_workers] = resampling_setup(obj);
+
     if verbose, fprintf('bootstrap: %d samples', nboot); end
     every = max(1, ceil(nboot / 20));
-    parfor b = 1:nboot
+    parfor (b = 1:nboot, n_workers)
         if verbose && mod(b, every) == 0, fprintf('.'); end
+        s = resample_stream(base_seed, b);
 
         if isempty(groups)
             % observation-level resampling with replacement
-            idx = randi(n, [n, 1]);
+            idx = randi(s, n, [n, 1]);
         else
             % grouped resampling: sample whole subjects
             uniq = unique(groups);
-            new_g = uniq(randi(numel(uniq), [numel(uniq), 1]));
+            new_g = uniq(randi(s, numel(uniq), [numel(uniq), 1]));
             idx = cell(numel(new_g), 1);
             for g = 1:numel(new_g)
                 idx{g} = find(groups == new_g(g));

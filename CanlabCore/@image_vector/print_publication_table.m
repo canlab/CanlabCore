@@ -205,6 +205,12 @@ for t = 1:numel(r)
 
     atlasT.heuristic_names = cell(height(atlasT), 1);
 
+    % peak-statistic column of table(): named for the map's statistic, e.g.
+    % 'maxT' for t-maps, 'maxZ' if the region has no Z_descrip, 'min...' with
+    % the 'min' option, so find it by prefix rather than a fixed name
+    vn = xyzT.Properties.VariableNames;
+    statcol = vn{find(startsWith(vn, 'max') | startsWith(vn, 'min'), 1)};
+
     % add peak coordinates and atlas region names
     [atlasT.x, atlasT.y, atlasT.z, atlasT.Region, atlasT.t] ...
         = deal(NaN(height(atlasT), 1));
@@ -221,7 +227,7 @@ for t = 1:numel(r)
         atlasT.x(i) = xyzT.XYZ(wh, 1);
         atlasT.y(i) = xyzT.XYZ(wh, 2);
         atlasT.z(i) = xyzT.XYZ(wh, 3);
-        atlasT.t(i) = xyzT.maxZ(i);
+        atlasT.t(i) = xyzT.(statcol)(wh);   % same matched row as XYZ
     end
     
     % add network names and heuristic names (now only work for canlab2023)

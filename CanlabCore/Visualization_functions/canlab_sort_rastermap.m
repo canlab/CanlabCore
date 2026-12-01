@@ -451,7 +451,7 @@ vprint('%d clusters computed, %.2f sec\n', size(U_nodes, 1), timing.kmeans);
 
 % Cluster similarity matrix
 if ARGS.time_lag_window > 0
-    cc = compute_cc_tdelay(double(Vsv) ./ sv, U_nodes, ARGS.time_lag_window, ARGS.symmetric);
+    cc = compute_cc_tdelay(double(Vsv) ./ double(sv), U_nodes, ARGS.time_lag_window, ARGS.symmetric);
 else
     cc = U_nodes * U_nodes';
 end
@@ -711,6 +711,9 @@ end
 % -------------------------------------------------------------------------
 
 function [cc, inds] = tsp_sort(cc, locality, n_iter)
+% double: the move scores use sparse matrix products, and sparse * single
+% errors in older releases, e.g. R2024b (MATLAB:mtimes:sparseSingleNotSupported)
+cc = double(cc);
 n = size(cc, 1);
 inds = (1:n)';
 if n < 3, return, end

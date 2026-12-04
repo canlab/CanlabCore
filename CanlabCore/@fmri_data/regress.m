@@ -311,7 +311,9 @@ function out = regress(obj, varargin)
 % . Example:  Out = regress(fmri_data,'AR',3);
 %   Edited by Tor Wager, Mar 2025, to add 'add_voxelwise_intercept' option for residuals
 %   and update help with more examples
-
+%   Edited by Li-Bo Zhang 12/3/2026 to correct con_ste for do_AR and do_robust, and p
+%           incorrectly assigned 0 when it's undefined
+%
 % ..
 %    ---------------------------------------------------------------------
 %    Defaults
@@ -565,6 +567,42 @@ if any(non_centered & ~iseffectcode)
     mywarnings{end+1} = 'Warning:  Predictors are not centered -- intercept is not interpretable as stats for average subject';
 end
 
+
+% Check contrasts
+% ---------------------------------------------------------------------
+
+if ~isempty(C) && ~brain_is_outcome
+    % In brainony mode X is rebuilt per voxel from brain data, so a
+    % contrast over obj.X columns is undefined. Previously this produced
+    % meaningless output or a dimension error.
+    error('Contrasts (C) are not supported with the ''brainony'' / ''brain_is_predictor'' option.');
+end
+
+if ~isempty(C) && ~(size(C, 1) == size(X, 2))
+    % Do this *after* adding intercept to X if needed
+
+    disp('Contrasts entered, but size(C, 1) does not equal size(X, 2).');
+    if do_intercept
+        disp('Must have a contrast entry for each column of X (including the intercept)');
+    else
+        disp('Must have a contrast entry for each column of X');
+    end
+    error('Quitting.')
+
+end
+
+% Estimability check. With rank-deficient X, betas are the pinv
+% (minimum-norm) solution and only contrasts lying in the row space of X
+% are estimable; others have arbitrary values and SEs.
+if ~isempty(C) && rank(X) < size(X, 2)
+    Dres = C' - (C' * pinv(X)) * X;   % part of each contrast outside row space of X
+    nonest = sqrt(sum(Dres .^ 2, 2)) > 1e-8 * max(1, sqrt(sum(C' .^ 2, 2)));
+    if any(nonest)
+        mywarnings{end+1} = sprintf('Warning!!!  X is rank deficient; contrast(s) %s are not estimable and their values/SEs are not meaningful.', num2str(find(nonest)'));
+    end
+end
+
+
 % Variance inflation
 % ---------------------------------------------------------------------
 % Use canonical VIF.m (getvif is deprecated). When a contrast matrix C is
@@ -618,21 +656,6 @@ if length(variable_names) > k
     variable_names = variable_names(1:k);
 end
 
-% Check contrasts
-% ---------------------------------------------------------------------
-
-if ~isempty(C) && ~(size(C, 1) == size(X, 2))
-    % Do this *after* adding intercept to X if needed
-
-    disp('Contrasts entered, but size(C, 1) does not equal size(X, 2).');
-    if do_intercept
-        disp('Must have a contrast entry for each column of X (including the intercept)');
-    else
-        disp('Must have a contrast entry for each column of X');
-    end
-    error('Quitting.')
-
-end
 
 % Contrast names
 % ---------------------------------------------------------------------
@@ -793,13 +816,28 @@ if brain_is_outcome
             nc = size(C, 2);
             con_vals = zeros(nc, v);
             con_t = zeros(nc, v);
-            con_p = zeros(nc, v);
+            con_p = ones(nc, v);
+            con_ste = zeros(nc, v);   % keep FGLS contrast SEs
         end
 
         % Loop over voxels and apply GLS via fit_gls2
         for i = 1:v
             y_voxel = obj.dat(i, :)';  % Voxel time-series as column vector
-            [beta_i, t_i, pvals_i, con_vals_i, con_t_i, con_pvals_i, sigma_i, Phi_i, df_i, stderr_i, ~, ~] = ...
+            
+            % Constant time series (e.g., empty voxels): residual
+            % variance is zero and the AR model is undefined, so skip FGLS.
+            % Betas from pinv; t = 0, p = 1, SE = 0.
+            if all(y_voxel == y_voxel(1)) || any(isnan(y_voxel))
+                b(:, i) = pinv(X) * y_voxel;
+                p(:, i) = 1;
+                dfe(i) = n - rank(X);
+                if ~isempty(C)
+                    con_vals(:, i) = C' * b(:, i);
+                end
+                continue
+            end
+
+            [beta_i, t_i, pvals_i, con_vals_i, con_t_i, con_pvals_i, sigma_i, Phi_i, df_i, stderr_i, conste_i, ~] = ...
                 fit_gls2(y_voxel, X, C, ar_order);
 
             b(:, i) = beta_i;
@@ -814,6 +852,7 @@ if brain_is_outcome
                 con_vals(:, i) = con_vals_i;
                 con_t(:, i) = con_t_i;
                 con_p(:, i) = con_pvals_i;
+                con_ste(:, i) = conste_i;
             end
 
             if doverbose && mod(i, 100) == 0
@@ -845,15 +884,25 @@ if brain_is_outcome
         [n, k] = size(X);
 
         % multiple covariates
+        ncov = 0;
         if ~isempty(covdat)  % if we have covariate for each vox
-            k = k + numel(covdat);
+            ncov = numel(covdat);
+            k = k + ncov;
         end
 
         % Initialize outputs
         [b, t, stderr] = deal(zeros(k, v));
         p = ones(k, v);
         [dfe, sigma] = deal(zeros(1, v));
-
+ 
+        % Contrast arrays. Contrasts are zero-padded so they place no
+        % weight on voxel-varying covariates (which are appended after X).
+        if ~isempty(C)
+            nc = size(C, 2);
+            Cfull = [C; zeros(ncov, nc)];
+            [con_vals, con_ste, con_t] = deal(zeros(nc, v));
+            con_p = ones(nc, v);
+        end
 
         for i = 1:v
             % For each voxel
@@ -886,6 +935,16 @@ if brain_is_outcome
             dfe(:,i)=stats.dfe; %degrees of freedom
             stderr(:,i)=stats.se; %Standard Error
             sigma(:,i)=stats.robust_s; %robust estimate of sigma. LC not sure this is the best choice can switch to 'OLS_s','MAD_s', or 's'
+
+            % Robust contrast stats from the IRLS coefficient covariance
+            % (stats.se = sqrt(diag(stats.covb)), so con_t for a single-beta
+            % contrast reproduces stats.t)
+            if ~isempty(C)
+                con_vals(:, i) = Cfull' * bb;
+                con_ste(:, i) = sqrt(diag(Cfull' * stats.covb * Cfull));
+                con_t(:, i) = con_vals(:, i) ./ con_ste(:, i);
+                con_p(:, i) = 2 * tcdf(-abs(con_t(:, i)), stats.dfe);
+            end
 
             if doverbose && mod(i, 100) == 0
                 fprintf('\b\b\b\b%03d%%', 100 * round(i/v))
@@ -926,7 +985,14 @@ if brain_is_outcome
 
         % Inference
         [t,dfe,p,sigma] = param_t_test(X,b,stderr,sigma);
-
+ 
+        % OLS contrast stats, using pinv consistently with the betas
+        if ~isempty(C)
+            con_vals = C' * b;
+            con_ste = sqrt(diag(C' * pinv(X' * X) * C)) * sigma;   % [nc x 1] * [1 x v]
+            [con_t, ~, con_p] = param_t_test(X, con_vals, con_ste, sigma);
+        end
+        
         if add_voxelwise_intercept
 
             r = r + b(wh_int, :);
@@ -1021,20 +1087,12 @@ end % brain_is_outcome or not
 stop = toc;
 if doverbose, fprintf('\nModel run in %d minutes and %.2f seconds\n',floor(stop/60),rem(stop,60)); end
 
-
-% ---------------------------------------------------------------------
-% Contrasts
-% ---------------------------------------------------------------------
-
+% Undefined tests (non-finite t or p, e.g. zero SE in constant voxels)
+% are reported as t = 0, p = 1 in all modes, so they can never pass a
+% p-value threshold.
+[t, p] = sanitize_t_p(t, p);
 if ~isempty(C)
-
-    con_vals = C' * b;
-
-    % Contrast STE
-    con_ste = diag(C' * inv(X' * X) * C) .^ .5 * sigma;
-
-    [con_t, ~, con_p] = param_t_test(X, con_vals, con_ste, sigma);
-
+    [con_t, con_p] = sanitize_t_p(con_t, con_p);
 end
 
 
@@ -1158,7 +1216,7 @@ if ~isempty(C)
     out.contrast_images = statistic_image;
     out.contrast_images.type = 'Contrast';
     out.contrast_images.p = con_p';
-    out.contrast_images.ste = stderr';
+    out.contrast_images.ste = con_ste';
     out.contrast_images.N = n;
     out.contrast_images.dat = con_vals';
     out.contrast_images.dat_descrip = 'Contrast Values from regression';
@@ -1246,15 +1304,16 @@ end
 
         [n, k] = size(X);
         v = size(obj.dat, 1);
+        dfe_resid = n - rank(X);   % was n - k; identical when X is full rank
 
         % We want diag(r' * r), but matrix size can be large
         % std(r) does not account for k parameters used, so is incorrect
         % residual std. not sqrt(var(resid)) -- we must account for k params used
         for i = 1:v
-            sigma(1, i) = (r(:, i)' * r(:, i) ./ (n - k)) .^ .5;
+            sigma(1, i) = (r(:, i)' * r(:, i) ./ dfe_resid) .^ .5;
         end
 
-        stderr = ( diag(inv(X' * X)) .^ .5 ) * sigma;  % params x voxels matrix of std. errors
+        stderr = ( diag(pinv(X' * X)) .^ .5 ) * sigma;  % params x voxels matrix of std. errors
 
     end
 
@@ -1273,16 +1332,25 @@ end
         % dfe:      degrees of freedom
         % p:        p-value
         % sigma:    standard deviation of residual
-
+        % Previously: sigma(sigma == 0) = Inf was written back to the
+        % output sigma map, and p(isnan(p)) = 0 made undefined tests look
+        % maximally significant.
+        
         [n, k] = size(X);
         t = b ./ stderr;
-        dfe = n - k;
+        dfe = n - rank(X);
         p = 2 * (1 - tcdf(abs(t), dfe));
 
-        sigma(sigma == 0) = Inf;
-        t(isnan(t)) = 0;
-        p(isnan(p)) = 0;
+        [t, p] = sanitize_t_p(t, p);
         dfe = repmat(dfe,1,size(t,2));
+    end
+
+    function [t, p] = sanitize_t_p(t, p)
+        % Undefined tests -> t = 0, p = 1. Covers 0/0 (NaN) and b/0 (Inf),
+        % e.g., constant voxels or perfect fits with zero residual variance.
+        wh_bad = ~isfinite(t) | ~isfinite(p);
+        t(wh_bad) = 0;
+        p(wh_bad) = 1;
     end
 
 end % Main Function

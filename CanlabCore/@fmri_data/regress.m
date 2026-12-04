@@ -794,12 +794,13 @@ if brain_is_outcome
             con_vals = zeros(nc, v);
             con_t = zeros(nc, v);
             con_p = zeros(nc, v);
+            con_ste = zeros(nc, v);
         end
 
         % Loop over voxels and apply GLS via fit_gls2
         for i = 1:v
             y_voxel = obj.dat(i, :)';  % Voxel time-series as column vector
-            [beta_i, t_i, pvals_i, con_vals_i, con_t_i, con_pvals_i, sigma_i, Phi_i, df_i, stderr_i, ~, ~] = ...
+            [beta_i, t_i, pvals_i, con_vals_i, con_t_i, con_pvals_i, sigma_i, Phi_i, df_i, stderr_i, con_ste_i, ~] = ...
                 fit_gls2(y_voxel, X, C, ar_order);
 
             b(:, i) = beta_i;
@@ -814,6 +815,7 @@ if brain_is_outcome
                 con_vals(:, i) = con_vals_i;
                 con_t(:, i) = con_t_i;
                 con_p(:, i) = con_pvals_i;
+                con_ste(:, i) = con_ste_i;
             end
 
             if doverbose && mod(i, 100) == 0
@@ -1026,7 +1028,15 @@ if doverbose, fprintf('\nModel run in %d minutes and %.2f seconds\n',floor(stop/
 % Contrasts
 % ---------------------------------------------------------------------
 
-if ~isempty(C)
+% In AR (GLS) mode, fit_gls2 already returned the contrast estimates, SEs,
+% t and p per voxel from the GLS coefficient covariance. Do not recompute
+% them below: the OLS formula diag(C' * inv(X' * X) * C) .^ .5 * sigma
+% ignores the autocorrelation, so with positively autocorrelated noise it
+% underestimates the contrast SE and inflates t (e.g., AR(1), phi = .6:
+% SE ~0.66x the GLS SE, 18% false positives at p < .05 instead of 5%).
+gls_contrasts_done = do_AR && ~isempty(C) && exist('con_ste', 'var');
+
+if ~isempty(C) && ~gls_contrasts_done
 
     con_vals = C' * b;
 
@@ -1158,7 +1168,7 @@ if ~isempty(C)
     out.contrast_images = statistic_image;
     out.contrast_images.type = 'Contrast';
     out.contrast_images.p = con_p';
-    out.contrast_images.ste = stderr';
+    out.contrast_images.ste = con_ste';     % contrast SEs (was stderr', the regressor SEs)
     out.contrast_images.N = n;
     out.contrast_images.dat = con_vals';
     out.contrast_images.dat_descrip = 'Contrast Values from regression';

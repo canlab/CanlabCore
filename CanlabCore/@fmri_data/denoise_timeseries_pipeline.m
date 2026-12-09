@@ -209,8 +209,16 @@ KH_table.Properties.VariableNames = strrep(KH_table.Properties.VariableNames, 'V
 cov_table = [cov_table KH_table];
 
 %% Step 7: Rescale Covariates
-
 covs = covs ./ max(abs(covs), [], 1);
+
+% Centre the non-constant covariates. Step 9 uses 'add_voxelwise_intercept',
+% which returns resid + b_int, and b_int = ybar_v - sum_j(mean(X_j) * b_jv).
+% Uncentred covariates therefore push the output off the data's own mean --
+% mean-CSF alone shifted it by tens of signal units. Centring makes
+% b_int = ybar_v exactly. Residuals are unchanged: with an intercept in the
+% model, centring a regressor moves only the intercept.
+wh_const = all(covs == covs(1,:), 1);
+covs(:, ~wh_const) = covs(:, ~wh_const) - mean(covs(:, ~wh_const), 1);
 
 %% Step 8: Visualize Covariates (if requested)
 

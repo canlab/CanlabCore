@@ -295,7 +295,7 @@ imname = deblank(imname);
 imname = regexprep(imname, ',\w*', '');
 
 % strip .gz version for now and create .gz and non-.gz version. check for both.
-imname = regexprep(imname, '.gz', '');
+imname = regexprep(imname, '\.gz$', '');
 
 gzipexists = exist([imname '.gz'], 'file');
 nozipexists = exist(imname, 'file');

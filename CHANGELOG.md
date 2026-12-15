@@ -20,6 +20,13 @@ All notable changes to CanlabCore are documented in this file.
 - **Fix:** a bare `'colormap'` flag (e.g. `montage(r, o2, 'colormap')`) no longer
   errors in `render_blobs`; `addblobs` strips it before forwarding.
 - New tests: `Unit_tests/image_vector/canlab_test_fmridisplay_handle.m`.
+- **Fix:** the controller no longer auto-opens when MATLAB has no display
+  (`-nodisplay`, i.e. `usejava('awt')` is false), as it already did not in
+  `-batch`. Headless `publish()` (which cannot use `-batch`) tried to snap the
+  hidden controller uifigure after every montage: on R2021a this errored
+  (`bringToFront` undefined in `CEFFigurePlatformHost`) and dropped all figures
+  from the report; otherwise it added an image of the controller per montage.
+  Interactive sessions with a display, including `-nodesktop`, are unchanged.
 
 ## [v2.1.0] - 2026-05-18
 

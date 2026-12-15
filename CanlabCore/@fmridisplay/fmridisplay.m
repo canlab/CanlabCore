@@ -216,8 +216,14 @@ classdef fmridisplay < handle
             % Control-only flag: 'nocontroller' suppresses the auto-launched
             % controller (below). Stripped here so it is not forwarded to the
             % input parser. The controller auto-opens by default but never in
-            % -batch (so scripts / unit tests are unaffected).
-            do_controller = ~batchStartupOptionUsed;
+            % -batch (so scripts / unit tests are unaffected), and never when
+            % MATLAB has no display (-nodisplay, usejava('awt') false): there
+            % the hidden uifigure cannot be shown, and publish() still tries
+            % to snap it - in R2021a that fails (undefined bringToFront in
+            % CEFFigurePlatformHost) and drops every figure from the report;
+            % where it succeeds, the report gets an image of the controller
+            % after every montage.
+            do_controller = ~batchStartupOptionUsed && usejava('awt');
             wh_noctrl = strcmp(varargin, 'nocontroller');
             if any(wh_noctrl), do_controller = false; varargin(wh_noctrl) = []; end
 
@@ -255,7 +261,8 @@ classdef fmridisplay < handle
 
             % Bring up the interactive controller by default (fmridisplay is a
             % handle class, so it stays bound to this object and updates as layers
-            % are added). Suppressed in -batch and with 'nocontroller'; wrapped so
+            % are added). Suppressed in -batch, without a display, and with
+            % 'nocontroller'; wrapped so
             % it can never break construction. Save/restore the current figure so
             % opening the controller uifigure does NOT hijack gcf — otherwise the
             % very next montage/surface call (e.g. `figure; montage(dat)`) would

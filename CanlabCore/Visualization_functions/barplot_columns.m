@@ -341,8 +341,11 @@ k = size(covs, 2);
 % add intercept as last column
 if ~isempty(covs)
     % Remove intercept if we added one manually
-    wh_oldintercept = find(all(diff(covs) < eps));
+    % abs(): without it, any column that never increases (e.g. a 0/1 dummy
+    % sorted 1...1 0...0) was taken for an intercept and removed.
+    wh_oldintercept = find(all(abs(diff(covs)) < eps));
     covs(:, wh_oldintercept) = [];
+    k = size(covs, 2);  % recount, so wh_intercept points at the added intercept
 end
 
 X = [covs ones(nn,1)];

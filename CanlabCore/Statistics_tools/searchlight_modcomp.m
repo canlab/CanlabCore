@@ -119,6 +119,7 @@ end
 % ========== SUBFUNCTION ===========
 
 function indx = searchlight_sphere_prep(xyz, i, r)
+xyz = double(xyz); % volInfo.xyzlist can be unsigned (uint16): differences below the seed would saturate at 0
 seed = xyz(i,:);
 indx = sum([xyz(:,1)-seed(1) xyz(:,2)-seed(2) xyz(:,3)-seed(3)].^2, 2) <= r.^2;
 end

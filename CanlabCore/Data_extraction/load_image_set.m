@@ -224,6 +224,34 @@ function [image_obj, networknames, imagenames] = load_image_set(image_names_or_k
 %                          CIV, MitoD, MRC, TRC) from Mosharov/Picard et al.
 %                          (2025) Nature. Returns an fmri_data (6 maps).
 %
+%       'pet_2027', 'pet_expanded', 'molecular_imaging' :
+%                          2027_PET_tracers_molecular_imaging. 52 PET/SPECT
+%                          tracer maps covering 29 targets (neurotransmitter
+%                          receptors and transporters, synaptic density,
+%                          inflammation, enzymes, metabolism). Expands
+%                          'hansen22'. Z-scored; 0 = missing. The file ending
+%                          in _original_units.mat holds source units.
+%
+%       'cytokine_mrna', 'chemokine_mrna', 'cytokines' :
+%                          2027_Allen_cytokine_chemokine_mRNA. Cytokine and
+%                          chemokine receptor gene expression from the Allen
+%                          Human Brain Atlas (72 genes, abagen, interpolated
+%                          within structure). See metadata_table.reliability.
+%
+%       'enigma', 'enigma_structural' :
+%                          2027_ENIGMA_structural_meta_analyses. 31 maps of
+%                          case-control effect sizes (cortical thickness or
+%                          surface area, with subcortical volume) painted into
+%                          the Desikan-Killiany atlas. Negative = smaller in
+%                          cases. 0 = missing.
+%
+%       'enigma_all' :     All 185 ENIGMA Toolbox contrasts (2 mm), including
+%                          subgroups, aging, asymmetry, and schizotypy.
+%                          Effect size metrics differ; see metadata_table.
+%                          Example:
+%                          [obj, names] = load_image_set('enigma');
+%                          obj.metadata_table
+%
 %     Surface / grayordinate (CIFTI) map sets  -> fmri_surface_data
 %     --------------------------------------------------------------------
 %       'hcp_ica15' / 'hcp_ica25' / 'hcp_ica50'  (aliases 'hcp15' etc.) :
@@ -582,6 +610,18 @@ else
         % ---- Volumetric map set -> fmri_data ----
         case {'mito_maps', 'mito', 'mitomaps'}
             [image_obj, networknames, imagenames] = load_mito_maps;
+
+        case {'pet_2027', 'pet_expanded', 'molecular_imaging'}
+            [image_obj, networknames, imagenames] = load_spatial_basis_object('2027_PET_tracers_molecular_imaging');
+
+        case {'cytokine_mrna', 'chemokine_mrna', 'cytokines'}
+            [image_obj, networknames, imagenames] = load_spatial_basis_object('2027_Allen_cytokine_chemokine_mRNA');
+
+        case {'enigma', 'enigma_structural'}
+            [image_obj, networknames, imagenames] = load_spatial_basis_object('2027_ENIGMA_structural_meta_analyses');
+
+        case 'enigma_all'
+            [image_obj, networknames, imagenames] = load_spatial_basis_object('2027_ENIGMA_structural_meta_analyses_all_contrasts', '2027_ENIGMA_structural_meta_analyses');
 
         case 'list'
 
@@ -1541,6 +1581,28 @@ end % function
 
 
 % ------------------------------------------------------------------------
+% Spatial basis function sets saved as a complete fmri_data object
+% ------------------------------------------------------------------------
+
+function [image_obj, networknames, imagenames] = load_spatial_basis_object(setname, foldername)
+% Load <setname>.mat, which holds a variable named obj with a complete
+% metadata_table and short labels in obj.additional_info.labels.
+% foldername: folder in spatial_basis_functions, if it differs from setname.
+if nargin < 2, foldername = setname; end
+fname = [setname '.mat'];
+fullname = which(fname);
+if isempty(fullname)
+    error('load_image_set:spatialbasis', ['Cannot find %s on the path. Add the ' ...
+        'Neuroimaging_Pattern_Masks repo (spatial_basis_functions/%s).'], fname, foldername);
+end
+S = load(fullname, 'obj');
+image_obj = S.obj;
+networknames = image_obj.additional_info.labels(:)';
+imagenames = {fullname};
+end % function
+
+
+% ------------------------------------------------------------------------
 % NEUROSYNTH
 % ------------------------------------------------------------------------
 
@@ -1891,7 +1953,9 @@ S.gradients = local_imageset_table({ ...
     'marg (or principalgradient)',     'Margulies 2016 principal functional connectivity gradient',        'fmri_data'; ...
     'margfsl',                         'Margulies principal gradient in MNI152NLin6Asym (FSL) space',       'fmri_data'; ...
     'spectral_bases',                  '200 spectral basis functions (surface; also under Surface)',        'fmri_surface_data'; ...
-    'mito_maps (or mito)',             'Mitochondrial energetic-capacity maps: CI, CII, CIV, MitoD, MRC, TRC', 'fmri_data'});
+    'mito_maps (or mito)',             'Mitochondrial energetic-capacity maps: CI, CII, CIV, MitoD, MRC, TRC', 'fmri_data'; ...
+    'pet_2027 (or pet_expanded)',      '2027 expanded PET/SPECT tracer set: 52 maps, 29 molecular targets',  'fmri_data'; ...
+    'cytokine_mrna (or cytokines)',    '2027 Allen cytokine and chemokine receptor gene expression (72 genes)', 'fmri_data'});
 
 % 6) Meta-analysis, receptor, and curated-domain map sets.
 S.metaanalysis = local_imageset_table({ ...
@@ -1899,7 +1963,9 @@ S.metaanalysis = local_imageset_table({ ...
     'pet (or hansen22)',     'Hansen 2022 PET neurotransmitter-receptor density maps',                            'fmri_data'; ...
     'kragelemotion',         'Kragel 2016 emotion-category classification patterns (7 emotions)',                 'fmri_data'; ...
     'kragelschemas',         'Kragel 2019 emotion-schema patterns (22 emotions)',                                 'fmri_data'; ...
-    'multiaversive (or mpa2)','Ceko 2022 multimodal aversive patterns (general + 4 modalities)',                  'fmri_data'});
+    'multiaversive (or mpa2)','Ceko 2022 multimodal aversive patterns (general + 4 modalities)',                  'fmri_data'; ...
+    'enigma',                '2027 ENIGMA structural case-control effect sizes, Desikan-Killiany (31 maps)',     'fmri_data'; ...
+    'enigma_all',            '2027 ENIGMA structural effect sizes, all contrasts (185 maps)',                     'fmri_data'});
 
 if strcmp(lower(char(mode)), 'print')
     local_print_titled(S.signatures,   'MULTIVARIATE SIGNATURES (apply with apply_mask / dot-product; domain flags shown)');
